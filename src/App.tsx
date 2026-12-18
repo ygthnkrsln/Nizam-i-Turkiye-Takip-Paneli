@@ -23,6 +23,7 @@ const LevelCalculatorSection = React.lazy(() => import('./components/LevelCalcul
 const PrestigeDamageOptimizerSection = React.lazy(() => import('./components/PrestigeDamageOptimizerSection').then((module) => ({ default: module.PrestigeDamageOptimizerSection })));
 const MarketPricesSection = React.lazy(() => import('./components/MarketPricesSection').then((module) => ({ default: module.MarketPricesSection })));
 const DamageOptimizationSection = React.lazy(() => import('./components/DamageOptimizationSection').then((module) => ({ default: module.DamageOptimizationSection })));
+const LandingPage = React.lazy(() => import('./components/LandingPage').then((module) => ({ default: module.LandingPage })));
 import { MilitaryUnitData, PlayerStats, ApiResponse } from './types';
 import { 
   fetchMilitaryUnitData, 
@@ -34,7 +35,8 @@ import {
 import { AlertCircle } from 'lucide-react';
 
 export type ActiveTab = 
-  | 'countryStats' 
+  | 'home'
+  | 'countryStats'
   | 'combatArmyInfo' 
   | 'combatDetails' 
   | 'combatDamage'
@@ -56,6 +58,7 @@ export type ActiveTab =
 
 
 export const TAB_TO_SLUG: Record<ActiveTab, string> = {
+  home: 'ana-sayfa',
   countryStats: 'ulke-istatistikleri',
   combatArmyInfo: 'ordu-bilgisi',
   combatDetails: 'detayli-bilgi',
@@ -78,6 +81,7 @@ export const TAB_TO_SLUG: Record<ActiveTab, string> = {
 };
 
 const TAB_TITLES: Record<ActiveTab, string> = {
+  home: 'TürkEra - Yönetim Merkezi',
   countryStats: 'TürkEra - Ülke İstatistikleri',
   combatArmyInfo: 'TürkEra - Ordu Bilgisi',
   combatDetails: 'TürkEra - Detaylı Bilgi (Savaş Modu)',
@@ -100,7 +104,7 @@ const TAB_TITLES: Record<ActiveTab, string> = {
 };
 
 export function getRouteFromUrl(): { tab: ActiveTab; muId: string | null } {
-  if (typeof window === 'undefined') return { tab: 'mgmtDonations', muId: null };
+  if (typeof window === 'undefined') return { tab: 'home', muId: null };
 
   const path = window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
   const segments = path.split('/').filter(Boolean);
@@ -135,9 +139,11 @@ export function getRouteFromUrl(): { tab: ActiveTab; muId: string | null } {
   }
 
   // Map slug to ActiveTab
-  let tab: ActiveTab = 'mgmtDonations';
+  let tab: ActiveTab = 'home';
 
-  if (tabSlug === 'ordu-takibi' || tabSlug === 'ordu-takip' || tabSlug === 'yonetim-ordu-takibi') {
+  if (!tabSlug || tabSlug === 'ana-sayfa' || tabSlug === 'anasayfa' || tabSlug === 'dashboard' || tabSlug === 'home') {
+    tab = 'home';
+  } else if (tabSlug === 'ordu-takibi' || tabSlug === 'ordu-takip' || tabSlug === 'yonetim-ordu-takibi') {
     tab = 'mgmtArmies';
   } else if (tabSlug === 'bagis-takibi' || tabSlug === 'bagis-takip' || tabSlug === 'bagis' || tabSlug === 'donations' || tabSlug === 'donation' || tabSlug === 'yonetim-bagis' || tabSlug === 'bagis-hedef' || tabSlug === 'bagis-takibi-yonetim' || tabSlug === 'yonetim-bagis-takibi') {
     tab = 'mgmtDonations';
@@ -279,7 +285,7 @@ export default function App() {
   const handleTabChange = useCallback((newTab: ActiveTab) => {
     setActiveTab(newTab);
     const slug = TAB_TO_SLUG[newTab];
-    const hasMuPath = !(['countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'allianceDamage', 'mgmtDonations', 'countryDamageRanking'] as ActiveTab[]).includes(newTab);
+    const hasMuPath = !(['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'allianceDamage', 'mgmtDonations', 'countryDamageRanking'] as ActiveTab[]).includes(newTab);
     const newPath = hasMuPath ? `/${slug}/${muId}${window.location.search}` : `/${slug}${window.location.search}`;
     const expectedPathname = hasMuPath ? `/${slug}/${muId}` : `/${slug}`;
     if (window.location.pathname !== expectedPathname) {
@@ -315,9 +321,12 @@ export default function App() {
     // If loaded on root "/" or on slug without MU ID, gracefully update URL to include the MU ID
     const currentPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
     const currentSlug = TAB_TO_SLUG[route.tab];
-    const noMuTabs: ActiveTab[] = ['countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'allianceDamage', 'mgmtDonations', 'countryDamageRanking'];
+    const noMuTabs: ActiveTab[] = ['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'allianceDamage', 'mgmtDonations', 'countryDamageRanking'];
     const targetExpectedPath = noMuTabs.includes(route.tab) ? `/${currentSlug}` : `/${currentSlug}/${muId}`;
-    if (`/${currentPath}` !== targetExpectedPath) {
+    if (!currentPath && route.tab === 'home') {
+      // Keep the canonical root URL so "/" is the landing page entry.
+      window.history.replaceState({ tab: route.tab, muId }, '', `/${window.location.search}`);
+    } else if (`/${currentPath}` !== targetExpectedPath) {
       window.history.replaceState({ tab: route.tab, muId }, '', `${targetExpectedPath}${window.location.search}`);
     }
 
@@ -343,7 +352,7 @@ export default function App() {
 
     // Update browser URL path with the new MU ID
     const slug = TAB_TO_SLUG[activeTab];
-    const noMuTabs: ActiveTab[] = ['countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'mgmtDonations', 'countryDamageRanking'];
+    const noMuTabs: ActiveTab[] = ['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'mgmtDonations', 'countryDamageRanking'];
     const newPath = noMuTabs.includes(activeTab) ? `/${slug}${window.location.search}` : `/${slug}/${newId}${window.location.search}`;
     const expectedPathname = noMuTabs.includes(activeTab) ? `/${slug}` : `/${slug}/${newId}`;
     if (window.location.pathname !== expectedPathname) {
@@ -401,7 +410,7 @@ export default function App() {
     [muId, players.length]
   );
 
-  const shouldFetchArmyData = activeTab !== 'mgmtDonations';
+  const shouldFetchArmyData = activeTab !== 'mgmtDonations' && activeTab !== 'home';
 
   // Load military-unit data only when a view needs it. The weekly donation tracker uses its consolidated management endpoint.
   useEffect(() => {
@@ -488,7 +497,9 @@ export default function App() {
 
         <React.Suspense fallback={<div className="rounded-xl border border-[#3282B8]/20 bg-[#182329] p-6 text-sm text-[#BBE1FA]/70">Panel yükleniyor...</div>}>
         {/* Main Content Area */}
-        {activeTab === 'levelCalculator' ? (
+        {activeTab === 'home' ? (
+          <LandingPage onNavigateTab={handleTabChange} />
+        ) : activeTab === 'levelCalculator' ? (
           <LevelCalculatorSection />
         ) : activeTab === 'prestigeOptimizer' ? (
           <PrestigeDamageOptimizerSection />

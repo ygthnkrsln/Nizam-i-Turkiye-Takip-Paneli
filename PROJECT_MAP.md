@@ -57,6 +57,7 @@ The canonical tracked unit list is `src/config/trackedArmies.ts`; server and cli
 | Feature | Files |
 |---|---|
 | App entry and navigation state | `src/main.tsx`, `src/App.tsx`, `src/components/Header.tsx` |
+| Landing dashboard and quick navigation | `src/components/LandingPage.tsx`; `/` and `/ana-sayfa` |
 | Global styling and types | `src/index.css`, `src/types.ts` |
 | API key entry | `src/components/ApiKeySection.tsx`, `src/services/wareraApi.ts` |
 | Common icons/formatting | `src/components/TurkEraLogo.tsx`, `src/components/DestinationFlag.tsx`, `src/utils/formatters.ts` |

@@ -18,6 +18,7 @@ import {
   Map,
   Handshake,
   X,
+  LayoutDashboard,
 } from 'lucide-react';
 import { ActiveTab } from '../App';
 import { TurkEraLogo } from './TurkEraLogo';
@@ -129,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onTabChange, open, on
       <div className={`flex h-[76px] shrink-0 items-center border-b border-[#3282B8]/15 ${open ? 'justify-between px-4' : 'justify-between px-2'}`}>
         <button
           type="button"
-          onClick={() => onTabChange('mgmtDonations')}
+          onClick={() => onTabChange('home')}
           className={`flex min-w-0 items-center gap-2.5 text-left ${open ? '' : 'mr-auto'}`}
           title="TürkEra ana sayfa"
         >
@@ -156,6 +157,24 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onTabChange, open, on
       </div>
 
       <nav aria-label="Paneller" className="flex-1 space-y-5 overflow-y-auto px-2 py-5">
+        <button
+          type="button"
+          aria-current={activeTab === 'home' ? 'page' : undefined}
+          aria-label="Ana Sayfa"
+          title={open ? undefined : 'Ana Sayfa'}
+          onClick={() => {
+            onTabChange('home');
+            if (window.innerWidth < 768) onToggle();
+          }}
+          className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-[13px] font-bold transition-colors ${
+            activeTab === 'home'
+              ? 'border-cyan-400/40 bg-[#1B2B34] text-white'
+              : 'border-transparent text-[#BBE1FA]/75 hover:bg-cyan-950/30 hover:text-white'
+          } ${open ? '' : 'justify-center px-0'}`}
+        >
+          <LayoutDashboard className={`h-[17px] w-[17px] shrink-0 ${activeTab === 'home' ? 'text-cyan-300' : 'text-[#BBE1FA]/60'}`} />
+          {open && <span className="truncate">Ana Sayfa</span>}
+        </button>
         {groups.map((group) => {
           const color = colors[group.theme];
           return (
