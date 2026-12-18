@@ -1,4 +1,4 @@
-import { TRACKED_ARMIES } from "./trackedArmies";
+import { TRACKED_ARMIES } from "./trackedArmies.js";
 
 export const COUNTRY_STATS_ARMIES = TRACKED_ARMIES.map((army) => ({
   ...army,
