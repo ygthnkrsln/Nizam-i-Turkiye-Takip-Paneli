@@ -843,6 +843,10 @@ async function countryWarsData(force = false) {
   ]);
   const TURKEY_ID = "6813b6d446e731854c7ac7eb";
   const CAMEROON_ID = "6873d0ea1758b40e712b5ef5";
+  const EXTRA_RANKING_USERS = [
+    { id: "68305110bbd6e3b4179f0110", name: "h4N" },
+    { id: "68ae76be3f0cdc583a81c30a", name: "besouhoff" },
+  ];
   const tracked = [
     { id: TURKEY_ID, key: "tr", label: "Türkiye" },
     { id: CAMEROON_ID, key: "cm", label: "Kamerun" },
@@ -889,6 +893,48 @@ async function countryWarsData(force = false) {
     return { key: target.key, label: target.label, players, playerCount: uniqueIds.length, profiledCount: players.length, complete };
   });
   const countryMap = asCountryMap(countries);
+  const rankedPlayerIds = new Set(playerRankings.flatMap((ranking) => ranking.players.map((player) => player.id)));
+  const extraUsersToFetch = EXTRA_RANKING_USERS.filter((player) => !rankedPlayerIds.has(player.id));
+  const rankingWarnings: string[] = [];
+  let extraProfiles: any[] = [];
+  try {
+    extraProfiles = await queryBatchUsers(extraUsersToFetch.map((player) => player.id));
+  } catch (error) {
+    console.warn("Could not read additional weekly damage ranking profiles:", error);
+    rankingWarnings.push("Eklenen oyuncuların profilleri alınamadı.");
+  }
+  const additionalPlayers = extraUsersToFetch.flatMap((expected, index) => {
+    const profile = extraProfiles[index];
+    if (!profile) {
+      rankingWarnings.push(`${expected.name} profili alınamadı.`);
+      return [];
+    }
+    const weeklyDamage = finite(profile?.rankings?.weeklyUserDamages?.value ?? profile?.weeklyDamages ?? profile?.weeklyDamage);
+    if (weeklyDamage === null) {
+      rankingWarnings.push(`${expected.name} için haftalık hasar bilgisi bulunamadı.`);
+      return [];
+    }
+    const id = String(profile?._id || profile?.id || expected.id);
+    const rawCountry = profile?.country ?? profile?.countryId;
+    const profileCountryId = typeof rawCountry === "string" ? rawCountry : countryId(rawCountry);
+    const actualCountry = countryMap.get(profileCountryId);
+    const rawUnits = [profile?.militaryUnits, profile?.militaryUnit, profile?.militaryUnitId, profile?.mu, profile?.muId]
+      .flatMap((value) => Array.isArray(value) ? value : value ? [value] : []);
+    const units = Array.from(new Set(rawUnits.map((value: any) => typeof value === "object"
+      ? String(value?.name || value?.shortName || "")
+      : /^[a-f0-9]{24}$/i.test(String(value)) ? "" : String(value)).filter(Boolean)));
+    return [{
+      id,
+      name: String(profile?.username || profile?.name || expected.name),
+      countryId: profileCountryId || "",
+      countryName: String(actualCountry?.name || profile?.countryName || "Eklenen oyuncu"),
+      units,
+      unitLabel: units.join(", ") || "Birlik bilgisi yok",
+      weeklyDamage,
+      url: `https://app.warera.io/user/${id}`,
+    }];
+  });
+  extraUsersToFetch.slice(extraProfiles.length).forEach((player) => rankingWarnings.push(`${player.name} profili alınamadı.`));
   const regionRows = normalizeRegions(rawRegions);
   const regionsById = new Map<string, any>(regionRows.map((region): [string, any] => [String(region?._id || region?.id || ""), region]));
   const battleLists = await mapWithConcurrency(tracked, 2, async (target) => {
@@ -1075,6 +1121,8 @@ async function countryWarsData(force = false) {
     success: true,
     countries: tracked.map(({ id, key, label }) => ({ id, key, label })),
     playerRankings,
+    additionalPlayers,
+    warnings: rankingWarnings,
     wars,
     counts: {
       wars: wars.length,
@@ -1436,7 +1484,7 @@ export default async function handler(req: any, res: any) {
     : view === "country-tracker"
       ? countrySelectionProvided ? (selectedCountryIds?.length ? [...selectedCountryIds].sort().join("-") : "none") : "default"
       : "all";
-  const cacheVersion = view === "factory-audit" ? "v7" : view === "country-wars" ? "v1" : "v4";
+  const cacheVersion = view === "factory-audit" ? "v7" : view === "country-wars" ? "v2" : "v4";
   const key = `nizam_management_${view}_${selectionKey}_${cacheVersion}`;
   const ttl = view === "citizens" || view === "factory-audit" ? 10 * 60_000 : view === "country-wars" ? 30_000 : view === "country-tracker" ? 30_000 : VIEW_TTL_MS;
   try {

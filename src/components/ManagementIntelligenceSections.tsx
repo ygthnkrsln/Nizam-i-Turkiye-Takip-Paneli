@@ -397,8 +397,30 @@ export function CountryDamageRankingSection() {
   const [sort, setSort] = useState<"damage" | "name">("damage");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "error" | null>(null);
   const rankingRows = countryKey === "all" ? (data?.playerRankings || []) : (data?.playerRankings || []).filter((item: AnyRecord) => item.key === countryKey);
-  const rawPlayers = rankingRows.flatMap((row: AnyRecord) => row.players || []);
+  const allPlayers = useMemo(() => {
+    const combined = [
+      ...(data?.playerRankings || []).flatMap((row: AnyRecord) => row.players || []),
+      ...(data?.additionalPlayers || []),
+    ];
+    return Array.from(new Map(combined.map((player: AnyRecord) => [player.id, player])).values());
+  }, [data]);
+  const rawPlayers = countryKey === "all" ? allPlayers : rankingRows.flatMap((row: AnyRecord) => row.players || []);
+  const topPlayers = [...allPlayers]
+    .sort((left: AnyRecord, right: AnyRecord) => Number(right.weeklyDamage) - Number(left.weeklyDamage))
+    .slice(0, 25);
+  const copyTopPlayers = async () => {
+    const message = topPlayers
+      .map((player: AnyRecord, index: number) => `${index + 1}. ${player.name} — ${formatNumber(player.weeklyDamage)} hasar`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("error");
+    }
+  };
   const unitOptions = Array.from(new Set(rawPlayers.flatMap((player: AnyRecord) => player.units || []))).sort((a: string, b: string) => a.localeCompare(b, "tr"));
   const players = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("tr-TR");
@@ -410,22 +432,25 @@ export function CountryDamageRankingSection() {
   }, [rawPlayers, search, sort, unitFilter]);
   const pageCount = Math.max(1, Math.ceil(players.length / pageSize));
   const pagePlayers = players.slice((page - 1) * pageSize, page * pageSize);
+  const pageDamage = pagePlayers.reduce((sum: number, player: AnyRecord) => sum + Number(player.weeklyDamage || 0), 0);
   const totalDamage = players.reduce((sum: number, player: AnyRecord) => sum + Number(player.weeklyDamage || 0), 0);
   const averageDamage = players.length ? totalDamage / players.length : 0;
   useEffect(() => setPage(1), [countryKey, search, sort, pageSize, unitFilter]);
   return <div className="space-y-4">
-    <PageHeading title="Haftalık Hasar Sıralaması" subtitle="Türkiye ve Kamerun vatandaşlarını haftalık hasarlarına göre filtreleyip karşılaştır." onRefresh={reload} refreshing={refreshing} />
+    <PageHeading title="Haftalık Hasar Sıralaması" subtitle="Türkiye ve Kamerun vatandaşlarıyla h4N ve besouhoff oyuncularını haftalık hasarlarına göre karşılaştır." onRefresh={reload} refreshing={refreshing} />
     <StatusMessage error={error} loading={loading && !data} />
     {data && <>
+      {!!data.warnings?.length && <div role="status" className="rounded-lg border border-amber-500/25 bg-amber-950/15 p-3 text-xs text-amber-200">{data.warnings.join(" ")}</div>}
       <div className="flex flex-wrap gap-2 rounded-xl border border-[#3282B8]/15 bg-[#182329] p-2"><button onClick={() => setCountryKey("all")} className={`rounded-lg border px-3 py-2 text-xs font-bold ${countryKey === "all" ? "border-sky-400/40 bg-sky-950/40 text-sky-100" : "border-transparent text-[#BBE1FA]/60 hover:bg-[#141C21]"}`}>Tüm ülkeler</button>{(data.playerRankings || []).map((row: AnyRecord) => <button key={row.key} onClick={() => setCountryKey(row.key)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${countryKey === row.key ? "border-sky-400/40 bg-sky-950/40 text-sky-100" : "border-transparent text-[#BBE1FA]/60 hover:bg-[#141C21]"}`}>{row.label}</button>)}</div>
       <div className="grid gap-3 sm:grid-cols-3">
         <MetricCard label="Sıralanan oyuncu" value={formatNumber(players.length)} detail={`${rawPlayers.length} profili alındı`} tone="info" icon={<Users className="h-4 w-4" />} />
         <MetricCard label="Listelenen haftalık hasar" value={formatNumber(totalDamage)} detail="Filtrelenmiş oyuncuların toplamı" tone="good" icon={<Activity className="h-4 w-4" />} />
         <MetricCard label="Oyuncu başına ortalama" value={formatNumber(averageDamage)} detail="Seçili filtre sonucuna göre" tone="warn" icon={<Flag className="h-4 w-4" />} />
       </div>
-      <Panel title={`${countryKey === "all" ? "Tüm ülkeler" : rankingRows[0]?.label || "Ülke"} oyuncu sıralaması`} subtitle={`${rankingRows.reduce((sum: number, row: AnyRecord) => sum + Number(row.playerCount || 0), 0)} vatandaş tarandı · ${rawPlayers.length} haftalık hasar profili`}>
+      <Panel title={`${countryKey === "all" ? "Tüm ülkeler" : rankingRows[0]?.label || "Ülke"} oyuncu sıralaması`} subtitle={`${rankingRows.reduce((sum: number, row: AnyRecord) => sum + Number(row.playerCount || 0), 0)} vatandaş tarandı · ${rawPlayers.length} haftalık hasar profili`} right={<div className="rounded-lg border border-cyan-400/20 bg-cyan-950/20 px-3 py-2 text-right"><div className="text-[9px] uppercase tracking-wider text-[#BBE1FA]/50">Sayfadaki toplam hasar</div><div className="mt-0.5 font-mono text-sm font-bold text-cyan-200">{formatNumber(pageDamage)}</div></div>}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="relative min-w-[220px] flex-1"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#BBE1FA]/35" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Oyuncu ara…" className="w-full rounded-lg border border-[#3282B8]/20 bg-[#10191e] py-2 pl-8 pr-3 text-xs text-white outline-none focus:border-sky-400/40" /></div>
+          <button type="button" onClick={() => void copyTopPlayers()} disabled={!topPlayers.length} className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-950/25 px-3 py-2 text-xs font-bold text-sky-100 transition hover:bg-sky-900/40 disabled:opacity-50"><Copy className="h-3.5 w-3.5" />{copyStatus === "copied" ? "İlk 25 kopyalandı" : copyStatus === "error" ? "Kopyalama başarısız" : "İlk 25'i kopyala"}</button>
           <select value={sort} onChange={(event) => setSort(event.target.value as "damage" | "name")} className="rounded-lg border border-[#3282B8]/20 bg-[#10191e] px-3 py-2 text-xs text-white"><option value="damage">Hasar: yüksekten düşüğe</option><option value="name">İsim: A–Z</option></select>
           <select value={unitFilter} onChange={(event) => setUnitFilter(event.target.value)} className="max-w-52 rounded-lg border border-[#3282B8]/20 bg-[#10191e] px-3 py-2 text-xs text-white"><option value="all">Tüm birlikler</option>{unitOptions.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>
           <select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))} className="rounded-lg border border-[#3282B8]/20 bg-[#10191e] px-3 py-2 text-xs text-white"><option value={25}>25 satır</option><option value={50}>50 satır</option><option value={100}>100 satır</option></select>
