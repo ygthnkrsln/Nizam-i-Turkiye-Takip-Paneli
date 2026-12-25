@@ -4,6 +4,7 @@
 import {
   isSupabaseConnected,
   getCitizenXpTrackingHistory,
+  getWeeklyDamageRankingHistory,
   readSnapshotsWithSupabase,
   snapshotAllArmies,
 } from "../services/daily-damage.js";
@@ -29,6 +30,15 @@ export default async function handler(req: any, res: any) {
     } catch (error) {
       console.error("Could not read citizen XP tracking history:", error);
       return res.status(500).json({ success: false, error: "XP geçmişi veritabanından alınamadı." });
+    }
+  }
+
+  if (req.query?.weeklyDamageHistory === "true") {
+    try {
+      return res.status(200).json(await getWeeklyDamageRankingHistory());
+    } catch (error) {
+      console.error("Could not read weekly damage ranking history:", error);
+      return res.status(500).json({ success: false, error: "Haftalık hasar arşivi veritabanından alınamadı." });
     }
   }
 

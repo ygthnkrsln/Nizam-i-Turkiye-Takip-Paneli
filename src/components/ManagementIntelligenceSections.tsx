@@ -15,6 +15,8 @@ import {
 import {
   fetchManagementIntelligence,
   ManagementIntelligenceView,
+  fetchWeeklyDamageRankingHistory,
+  WeeklyDamageRanking,
 } from "../services/wareraApi";
 import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -398,6 +400,35 @@ export function CountryDamageRankingSection() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [copyStatus, setCopyStatus] = useState<"copied" | "error" | null>(null);
+  const [archiveCopyStatus, setArchiveCopyStatus] = useState<"copied" | "error" | null>(null);
+  const [weeklyRankings, setWeeklyRankings] = useState<WeeklyDamageRanking[]>([]);
+  const [weeklyRankingsError, setWeeklyRankingsError] = useState<string | null>(null);
+  const [selectedArchiveWeek, setSelectedArchiveWeek] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    fetchWeeklyDamageRankingHistory()
+      .then((rankings) => {
+        if (!cancelled) setWeeklyRankings(rankings);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setWeeklyRankingsError(loadError instanceof Error ? loadError.message : "Haftalık arşiv yüklenemedi.");
+      });
+    return () => { cancelled = true; };
+  }, []);
+  const selectedArchive = weeklyRankings.find((ranking) => ranking.weekEnding === selectedArchiveWeek) || weeklyRankings[0];
+  const archivedTopPlayers = (selectedArchive?.players || []).slice(0, 25);
+  const copyArchivedTopPlayers = async () => {
+    if (!selectedArchive) return;
+    const message = archivedTopPlayers
+      .map((player, index) => `${index + 1}. ${player.url || `https://app.warera.io/user/${player.id}`} — ${formatNumber(player.weeklyDamage)} hasar`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(message);
+      setArchiveCopyStatus("copied");
+    } catch {
+      setArchiveCopyStatus("error");
+    }
+  };
   const rankingRows = countryKey === "all" ? (data?.playerRankings || []) : (data?.playerRankings || []).filter((item: AnyRecord) => item.key === countryKey);
   const allPlayers = useMemo(() => {
     const combined = [
@@ -460,6 +491,36 @@ export function CountryDamageRankingSection() {
       </Panel>
       <div className="text-[10px] text-[#BBE1FA]/40">Kaynak: {data.source} · Güncelleme: {formatDate(data.fetchedAt)}. API yanıtı en fazla 2.000 vatandaş için tarama yapar; hasar profili dönmeyen oyuncular sıralamaya eklenmez.</div>
     </>}
+    <Panel
+      title="Haftalık sıralama arşivi"
+      subtitle="Mevcut cron sıfırlama öncesi pazar haftasının listesini alır; son dört kayıt saklanır."
+      right={weeklyRankings.length > 0 && <div className="flex flex-wrap items-center gap-2">
+        <select value={selectedArchive?.weekEnding || ""} onChange={(event) => setSelectedArchiveWeek(event.target.value)} aria-label="Arşiv haftası seç" className="rounded-lg border border-[#3282B8]/20 bg-[#10191e] px-3 py-2 text-xs text-white">
+          {weeklyRankings.map((ranking) => <option key={ranking.weekEnding} value={ranking.weekEnding}>Hafta bitişi {formatDate(ranking.weekEnding)}</option>)}
+        </select>
+        <button type="button" onClick={() => void copyArchivedTopPlayers()} disabled={!archivedTopPlayers.length} className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-950/25 px-3 py-2 text-xs font-bold text-sky-100 transition hover:bg-sky-900/40 disabled:opacity-50">
+          <Copy className="h-3.5 w-3.5" />{archiveCopyStatus === "copied" ? "Arşiv ilk 25 kopyalandı" : archiveCopyStatus === "error" ? "Kopyalama başarısız" : "Bu haftanın ilk 25'ini kopyala"}
+        </button>
+      </div>}
+    >
+      {weeklyRankingsError && <div role="alert" className="mb-3 rounded-lg border border-rose-500/25 bg-rose-950/20 p-3 text-xs text-rose-200">{weeklyRankingsError}</div>}
+      {selectedArchive ? <>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#BBE1FA]/50">
+          <span>Hafta bitişi: {formatDate(selectedArchive.weekEnding)} · {selectedArchive.players.length} oyuncu kayıtlı</span>
+          <span className={selectedArchive.complete ? "text-emerald-300" : "text-amber-300"}>{selectedArchive.complete ? "Tam kayıt" : `Eksik kayıt · ${selectedArchive.profiledPlayers}/${selectedArchive.expectedPlayers} profil`}</span>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-white/[0.06]">
+          <table className="w-full min-w-[520px] text-left text-xs">
+            <thead className="bg-[#141C21] text-[9px] uppercase tracking-wider text-[#BBE1FA]/50"><tr><th className="px-3 py-2">Sıra</th><th className="px-3 py-2">Oyuncu profili</th><th className="px-3 py-2 text-right">Haftalık hasar</th></tr></thead>
+            <tbody>{archivedTopPlayers.map((player, index) => <tr key={player.id} className="border-t border-white/[0.05]">
+              <td className="px-3 py-2 text-[#BBE1FA]/45">{index + 1}</td>
+              <td className="px-3 py-2"><a href={player.url || `https://app.warera.io/user/${player.id}`} target="_blank" rel="noreferrer" className="font-semibold text-sky-200 hover:text-white">{player.name} ↗</a><span className="ml-2 text-[10px] text-[#BBE1FA]/40">{player.countryName}</span></td>
+              <td className="px-3 py-2 text-right font-mono font-bold text-cyan-200">{formatNumber(player.weeklyDamage)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </> : !weeklyRankingsError && <div className="rounded-lg border border-sky-500/20 bg-sky-950/10 p-4 text-xs text-[#BBE1FA]/65">Henüz haftalık arşiv yok. İlk kayıt, mevcut cronun bir sonraki pazar haftası kapanışında alınacak.</div>}
+    </Panel>
   </div>;
 }
 

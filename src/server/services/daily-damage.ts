@@ -19,6 +19,7 @@ import {
 } from "../../lib/dailyDamage.js";
 import { calculatePlayerSkillMode } from "../../lib/playerMode.js";
 import { calculatePlayerCompanyRevenue } from "../handlers/player-factories.js";
+import { recordWeeklyDamageRankingSnapshot } from "../handlers/management-intelligence.js";
 import type { DailySnapshotRecord } from "../../lib/supabaseStorage.js";
 export { isSupabaseConnected };
 
@@ -535,6 +536,17 @@ export async function getCitizenXpTrackingHistory() {
   };
 }
 
+export async function getWeeklyDamageRankingHistory() {
+  const store = await readSnapshotsWithSupabase();
+  const rankings = Object.entries(store)
+    .flatMap(([date, snapshot]: [string, any]) => snapshot?.weeklyDamageRanking
+      ? [{ ...snapshot.weeklyDamageRanking, snapshotDate: date }]
+      : [])
+    .sort((left, right) => String(right.weekEnding).localeCompare(String(left.weekEnding)))
+    .slice(0, 4);
+  return { success: true, rankings };
+}
+
 export async function snapshotAllArmies(
   options: { captureDonationTargets?: boolean } = {},
 ) {
@@ -548,10 +560,17 @@ export async function snapshotAllArmies(
   const gameDate = new Date(timestamp - GAME_DAY_RESET_MS)
     .toISOString()
     .slice(0, 10);
+  const isWeeklyRankingCaptureDay = new Date(`${gameDate}T00:00:00.000Z`).getUTCDay() === 0;
   const completedGameDate = shiftGameDate(gameDate, -1);
   const capturedAt = now.toISOString();
 
   let phaseStartedAt = Date.now();
+  const weeklyDamageRankingPromise = isWeeklyRankingCaptureDay
+    ? recordWeeklyDamageRankingSnapshot(gameDate).catch((error) => {
+        console.error("Could not capture Sunday weekly damage ranking:", error);
+        return undefined;
+      })
+    : Promise.resolve(undefined);
   const xpCapturePromise = captureCitizenXpSnapshot().catch((error) => {
     console.warn("Daily citizen XP snapshot could not be collected:", error);
     return {
@@ -895,6 +914,7 @@ export async function snapshotAllArmies(
   );
   const playerProfilesMs = Date.now() - phaseStartedAt;
   const xpCapture = await xpCapturePromise;
+  const weeklyDamageRanking = await weeklyDamageRankingPromise;
   const donationPayments = await donationPaymentsPromise;
 
   const players: NonNullable<DailySnapshotRecord["players"]> = {
@@ -993,6 +1013,7 @@ export async function snapshotAllArmies(
     countries: xpCapture.countries,
     ...(xpCapture.error ? { error: xpCapture.error } : {}),
   };
+  if (weeklyDamageRanking) currentStore[dateStr].weeklyDamageRanking = weeklyDamageRanking;
   currentStore[dateStr].armies = {};
 
   for (const army of validArmySnapshots) {
@@ -1064,6 +1085,8 @@ export async function snapshotAllArmies(
     trackedPlayers: userIds.length,
     xpTrackedPlayers: Object.keys(currentStore[dateStr].xpPlayers || {}).length,
     xpTrackingComplete: xpCapture.complete,
+    weeklyDamageRankingPlayers: weeklyDamageRanking?.players.length || 0,
+    weeklyDamageRankingComplete: weeklyDamageRanking?.complete ?? null,
   }));
 
   return {

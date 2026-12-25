@@ -78,6 +78,20 @@ export interface DailySnapshotRecord {
     countries: Array<{ key: string; label: string; complete: boolean; players: number; error?: string }>;
     error?: string;
   };
+  weeklyDamageRanking?: {
+    weekEnding: string;
+    capturedAt: string;
+    complete: boolean;
+    expectedPlayers: number;
+    profiledPlayers: number;
+    players: Array<{
+      id: string;
+      name: string;
+      countryName: string;
+      weeklyDamage: number;
+      url: string;
+    }>;
+  };
   allArmiesDailyDamage?: Omit<AllArmiesDailyDamageRecord, "date">;
   players?: Record<string, {
     username: string;
@@ -190,6 +204,7 @@ export async function saveSnapshotToSupabase(
         __players: snapshot.players || {},
         __xpPlayers: snapshot.xpPlayers || {},
         ...(snapshot.xpTracking ? { __xpTracking: snapshot.xpTracking } : {}),
+        ...(snapshot.weeklyDamageRanking ? { __weeklyDamageRanking: snapshot.weeklyDamageRanking } : {}),
         ...(snapshot.allArmiesDailyDamage
           ? { __allArmiesDailyDamage: snapshot.allArmiesDailyDamage }
           : {}),
@@ -260,6 +275,7 @@ export async function fetchSnapshotsFromSupabase(
           __players: embeddedPlayers = {},
           __xpPlayers: xpPlayers = {},
           __xpTracking: xpTracking,
+          __weeklyDamageRanking: weeklyDamageRanking,
           __allArmiesDailyDamage: allArmiesDailyDamage,
           ...armyRecords
         } = armies || {};
@@ -273,6 +289,7 @@ export async function fetchSnapshotsFromSupabase(
           players: embeddedPlayers,
           xpPlayers,
           xpTracking,
+          weeklyDamageRanking,
           allArmiesDailyDamage,
           armies: armyRecords,
         };

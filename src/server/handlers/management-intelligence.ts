@@ -1151,6 +1151,86 @@ async function countryWarsData(force = false) {
   };
 }
 
+export async function recordWeeklyDamageRankingSnapshot(weekEnding: string) {
+  const { raw: countries } = await getCountries(true);
+  const targets = [
+    { id: TURKEY_ID, label: "Türkiye" },
+    { id: "6873d0ea1758b40e712b5ef5", label: "Kamerun" },
+  ].map((target) => ({ ...target, country: countries.find((country) => countryId(country) === target.id) }))
+    .filter((target) => target.country);
+  if (targets.length !== 2) throw new Error("Haftalık sıralama için Türkiye veya Kamerun ülkesi bulunamadı.");
+
+  const rosters = await mapWithConcurrency(targets, 2, async (target) => {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    let complete = false;
+    for (let page = 0; page < Math.ceil(USER_PROFILE_LIMIT / 100); page++) {
+      const input: Record<string, any> = { countryId: target.id, limit: 100 };
+      if (cursor) input.cursor = cursor;
+      const response = await query("user.getUsersByCountry", input, true, 0);
+      const rows = listOf(response);
+      for (const row of rows) {
+        const id = String(row?._id || row?.id || (typeof row === "string" ? row : ""));
+        if (id) ids.push(id);
+      }
+      cursor = response?.nextCursor ? String(response.nextCursor) : null;
+      if (!cursor || !rows.length) {
+        complete = true;
+        break;
+      }
+    }
+    const uniqueIds = Array.from(new Set(ids));
+    const profiles = await queryBatchUsers(uniqueIds);
+    const players = profiles.flatMap((profile, index) => {
+      if (!profile || typeof profile !== "object") return [];
+      const weeklyDamage = finite(profile?.rankings?.weeklyUserDamages?.value ?? profile?.weeklyDamages ?? profile?.weeklyDamage);
+      const id = String(profile?._id || profile?.id || uniqueIds[index] || "");
+      if (weeklyDamage === null || !id) return [];
+      return [{
+        id,
+        name: String(profile?.username || profile?.name || "Adsız oyuncu"),
+        countryName: target.label,
+        weeklyDamage,
+        url: `https://app.warera.io/user/${id}`,
+      }];
+    });
+    return { players, expectedPlayers: uniqueIds.length, profiledPlayers: profiles.filter(Boolean).length, complete };
+  });
+
+  const playersById = new Map<string, { id: string; name: string; countryName: string; weeklyDamage: number; url: string }>();
+  for (const player of rosters.flatMap((roster) => roster.players)) playersById.set(player.id, player);
+  const extraUsers = [
+    { id: "68305110bbd6e3b4179f0110", name: "h4N" },
+    { id: "68ae76be3f0cdc583a81c30a", name: "besouhoff" },
+  ].filter((player) => !playersById.has(player.id));
+  const extraProfiles = await queryBatchUsers(extraUsers.map((player) => player.id));
+  extraUsers.forEach((expected, index) => {
+    const profile = extraProfiles[index];
+    if (!profile) return;
+    const weeklyDamage = finite(profile?.rankings?.weeklyUserDamages?.value ?? profile?.weeklyDamages ?? profile?.weeklyDamage);
+    if (weeklyDamage === null) return;
+    const id = String(profile?._id || profile?.id || expected.id);
+    playersById.set(id, {
+      id,
+      name: String(profile?.username || profile?.name || expected.name),
+      countryName: "Eklenen oyuncu",
+      weeklyDamage,
+      url: `https://app.warera.io/user/${id}`,
+    });
+  });
+  const players = Array.from(playersById.values()).sort((left, right) => right.weeklyDamage - left.weeklyDamage);
+  const expectedPlayers = rosters.reduce((total, roster) => total + roster.expectedPlayers, 0) + extraUsers.length;
+  const profiledPlayers = rosters.reduce((total, roster) => total + roster.profiledPlayers, 0) + extraProfiles.filter(Boolean).length;
+  return {
+    weekEnding,
+    capturedAt: new Date().toISOString(),
+    complete: rosters.every((roster) => roster.complete) && profiledPlayers >= expectedPlayers && players.length >= profiledPlayers,
+    expectedPlayers,
+    profiledPlayers,
+    players,
+  };
+}
+
 const MILITARY_SKILLS = ["attack", "precision", "criticalChance", "criticalDamages", "armor", "dodge", "lootChance", "health", "hunger"];
 const ECONOMY_SKILLS = ["production", "entrepreneurship", "companies", "energy", "management"];
 const MINISTRY_NAMES: Record<string, string> = {

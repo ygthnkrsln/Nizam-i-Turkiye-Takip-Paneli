@@ -2021,6 +2021,35 @@ export interface CitizenXpTrackingHistory {
   players: CitizenXpHistoryPlayer[];
 }
 
+export interface WeeklyDamageRanking {
+  weekEnding: string;
+  capturedAt: string;
+  complete: boolean;
+  expectedPlayers: number;
+  profiledPlayers: number;
+  players: Array<{
+    id: string;
+    name: string;
+    countryName: string;
+    weeklyDamage: number;
+    url: string;
+  }>;
+}
+
+export async function fetchWeeklyDamageRankingHistory(): Promise<WeeklyDamageRanking[]> {
+  const response = await fetch("/api/daily-damage-snapshots?weeklyDamageHistory=true", { cache: "no-store" });
+  let payload: any;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("Haftalık hasar arşivi yanıtı okunamadı.");
+  }
+  if (!response.ok || payload?.success !== true || !Array.isArray(payload.rankings)) {
+    throw new Error(payload?.error || `Haftalık hasar arşivi alınamadı (${response.status}).`);
+  }
+  return payload.rankings as WeeklyDamageRanking[];
+}
+
 export async function fetchCitizenXpTrackingHistory(): Promise<CitizenXpTrackingHistory> {
   const response = await fetch("/api/daily-damage-snapshots?xpHistory=true", { cache: "no-store" });
   let payload: any;
