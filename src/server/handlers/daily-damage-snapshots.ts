@@ -3,6 +3,7 @@
 
 import {
   isSupabaseConnected,
+  getCitizenXpTrackingHistory,
   readSnapshotsWithSupabase,
   snapshotAllArmies,
 } from "../services/daily-damage.js";
@@ -20,6 +21,15 @@ export default async function handler(req: any, res: any) {
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
+  }
+
+  if (req.query?.xpHistory === "true") {
+    try {
+      return res.status(200).json(await getCitizenXpTrackingHistory());
+    } catch (error) {
+      console.error("Could not read citizen XP tracking history:", error);
+      return res.status(500).json({ success: false, error: "XP geçmişi veritabanından alınamadı." });
+    }
   }
 
   const muId = req.query?.muId as string;

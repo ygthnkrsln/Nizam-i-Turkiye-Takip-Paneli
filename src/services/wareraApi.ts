@@ -1991,6 +1991,50 @@ export async function fetchDailyDamageSnapshots(): Promise<DailyDamageSnapshotsR
   return resFallback.json();
 }
 
+export interface CitizenXpHistoryPoint {
+  date: string;
+  xp: number;
+  level: number;
+}
+
+export interface CitizenXpHistoryPlayer {
+  userId: string;
+  username: string;
+  countryKey: string;
+  countryName: string;
+  points: CitizenXpHistoryPoint[];
+}
+
+export interface CitizenXpTrackingHistory {
+  success: boolean;
+  dates: string[];
+  latestDate: string | null;
+  totalSnapshots: number;
+  tracking: Array<{
+    date: string;
+    complete: boolean;
+    trackedPlayers: number;
+    failedProfiles: number;
+    countries: Array<{ key: string; label: string; complete: boolean; players: number; error?: string }>;
+    error?: string;
+  }>;
+  players: CitizenXpHistoryPlayer[];
+}
+
+export async function fetchCitizenXpTrackingHistory(): Promise<CitizenXpTrackingHistory> {
+  const response = await fetch("/api/daily-damage-snapshots?xpHistory=true", { cache: "no-store" });
+  let payload: any;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("XP geçmişi yanıtı okunamadı.");
+  }
+  if (!response.ok || payload?.success !== true || !Array.isArray(payload.players)) {
+    throw new Error(payload?.error || `XP geçmişi alınamadı (${response.status}).`);
+  }
+  return payload as CitizenXpTrackingHistory;
+}
+
 export async function triggerDailySnapshotCron(): Promise<any> {
   const res = await fetch("/api/cron/record-daily-damage", { method: "POST" });
   if (!res.ok) {

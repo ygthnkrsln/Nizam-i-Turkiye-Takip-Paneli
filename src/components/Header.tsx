@@ -19,6 +19,7 @@ import {
   Handshake,
   X,
   LayoutDashboard,
+  TrendingUp,
 } from 'lucide-react';
 import { ActiveTab } from '../App';
 import { TurkEraLogo } from './TurkEraLogo';
@@ -62,6 +63,7 @@ const groups: {
     theme: 'amber',
     tabs: [
       { id: 'mgmtCitizens', title: 'Vatandaşlar & Hükümet', icon: Users },
+      { id: 'mgmtXpTracking', title: 'XP Takibi', icon: TrendingUp },
       { id: 'mgmtArmies', title: 'Ordu Takibi', icon: Shield },
       { id: 'allianceDamage', title: 'İttifak Hasarı', icon: Handshake },
     ],

@@ -24,6 +24,12 @@ export { isSupabaseConnected };
 
 const PRESET_MILITARY_UNITS = TRACKED_ARMIES;
 const GAME_DAY_RESET_MS = 3 * 60 * 60 * 1000;
+const XP_COUNTRY_TARGETS = [
+  { key: "tr", label: "Türkiye", codes: ["tr", "tur"], name: /turkiye|turkey/i },
+  { key: "az", label: "Azerbaycan", codes: ["az"], name: /azerbaycan|azerbaijan/i },
+  { key: "cm", label: "Kamerun", codes: ["cm", "cmr"], name: /kamerun|cameroon/i },
+];
+const XP_ROSTER_PAGE_LIMIT = 20;
 
 async function mapWithConcurrency<T, R>(
   items: T[],
@@ -55,6 +61,132 @@ async function fetchWarEra(url: string) {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     },
   });
+}
+
+function unpackWarEraResponse(payload: any): any {
+  if (payload?.error) throw new Error(payload.error?.json?.message || payload.error?.message || "WarEra API yanıtı başarısız.");
+  const data = payload?.result?.data;
+  return data && typeof data === "object" && "json" in data ? data.json : data?.data ?? data ?? payload;
+}
+
+function listFromWarEraResponse(value: any): any[] {
+  if (Array.isArray(value)) return value;
+  if (Array.isArray(value?.items)) return value.items;
+  if (Array.isArray(value?.countries)) return value.countries;
+  return [];
+}
+
+async function captureCitizenXpSnapshot() {
+  let countryResponse = await fetch("https://api3.warera.io/trpc/country.getAllCountries", {
+    headers: { Accept: "application/json" },
+  });
+  if (countryResponse.status === 429 || countryResponse.status >= 500) {
+    countryResponse = await fetchWarEra("https://api2.warera.io/trpc/country.getAllCountries");
+  }
+  if (!countryResponse.ok) throw new Error(`Ülke listesi alınamadı (${countryResponse.status}).`);
+  const countries = listFromWarEraResponse(unpackWarEraResponse(await countryResponse.json()));
+  const targets = XP_COUNTRY_TARGETS.flatMap((target) => {
+    const country = countries.find((item: any) => {
+      const code = String(item?.code || "").toLowerCase();
+      const name = String(item?.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i").toLowerCase();
+      return target.codes.includes(code) || target.name.test(name);
+    });
+    const countryId = country?._id || country?.id;
+    return countryId ? [{ ...target, countryId: String(countryId) }] : [];
+  });
+  if (targets.length !== XP_COUNTRY_TARGETS.length) {
+    throw new Error("Türk topluluğu vatandaş ülkelerinden biri WarEra API yanıtında bulunamadı.");
+  }
+
+  const rosters = await mapWithConcurrency(targets, 3, async (target) => {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    let complete = false;
+    let errorMessage: string | undefined;
+    try {
+      for (let page = 0; page < XP_ROSTER_PAGE_LIMIT; page++) {
+        const input = { countryId: target.countryId, limit: 100, ...(cursor ? { cursor } : {}) };
+        const url = `https://api2.warera.io/trpc/user.getUsersByCountry?input=${encodeURIComponent(JSON.stringify(input))}`;
+        const response = await fetchWarEra(url);
+        if (!response.ok) throw new Error(`Vatandaş listesi alınamadı (${response.status}).`);
+        const result = unpackWarEraResponse(await response.json());
+        const items = listFromWarEraResponse(result);
+        for (const row of items) {
+          const id = String(row?._id || row?.id || (typeof row === "string" ? row : ""));
+          if (id) ids.push(id);
+        }
+        cursor = result?.nextCursor ? String(result.nextCursor) : null;
+        if (!cursor || !items.length) {
+          complete = true;
+          break;
+        }
+      }
+    } catch (error) {
+      console.warn(`XP takibi için ${target.label} vatandaş listesi tamamlanamadı:`, error);
+      errorMessage = error instanceof Error ? error.message : "Vatandaş listesi alınamadı.";
+    }
+    return { ...target, ids: Array.from(new Set(ids)), complete, error: errorMessage };
+  });
+
+  const playerCountries = new Map<string, { key: string; label: string }>();
+  for (const roster of rosters) {
+    for (const userId of roster.ids) playerCountries.set(userId, { key: roster.key, label: roster.label });
+  }
+  const userIds = Array.from(playerCountries.keys());
+  const chunks: string[][] = [];
+  for (let index = 0; index < userIds.length; index += 25) chunks.push(userIds.slice(index, index + 25));
+  const profileBatches = await mapWithConcurrency(chunks, 6, async (chunk) => {
+    try {
+      const procedure = "user.getUserLite";
+      const endpoints = chunk.map(() => procedure).join(",");
+      const input = Object.fromEntries(chunk.map((userId, index) => [String(index), { userId }]));
+      const url = `https://api2.warera.io/trpc/${endpoints}?batch=1&input=${encodeURIComponent(JSON.stringify(input))}`;
+      const response = await fetchWarEra(url);
+      if (!response.ok) throw new Error(`Oyuncu XP profilleri alınamadı (${response.status}).`);
+      const payload = await response.json();
+      if (!Array.isArray(payload) || payload.length !== chunk.length) throw new Error("Oyuncu XP profili yanıtı eksik.");
+      return payload.map((item, index) => {
+        try {
+          const profile = unpackWarEraResponse(item);
+          const xp = Number(profile?.leveling?.xp);
+          const level = Number(profile?.leveling?.level);
+          if (!Number.isFinite(xp) || !Number.isFinite(level)) return null;
+          const userId = String(profile?._id || profile?.id || chunk[index]);
+          const country = playerCountries.get(userId) || playerCountries.get(chunk[index]);
+          if (!country) return null;
+          return [userId, {
+            username: String(profile?.username || userId),
+            countryKey: country.key,
+            countryName: country.label,
+            xp,
+            level,
+          }] as const;
+        } catch {
+          return null;
+        }
+      });
+    } catch (error) {
+      console.warn(`XP profili alınamadı (${chunk.length} vatandaş):`, error);
+      return chunk.map(() => null);
+    }
+  });
+
+  const players = Object.fromEntries(profileBatches.flat().filter((entry): entry is NonNullable<typeof entry> => Boolean(entry)));
+  const failedProfiles = userIds.length - Object.keys(players).length;
+  return {
+    players,
+    trackedPlayers: userIds.length,
+    failedProfiles,
+    countries: rosters.map((roster) => ({
+      key: roster.key,
+      label: roster.label,
+      complete: roster.complete,
+      players: roster.ids.length,
+      ...(roster.error ? { error: roster.error } : {}),
+    })),
+    complete: rosters.every((roster) => roster.complete) && failedProfiles === 0,
+    error: rosters.map((roster) => roster.error).filter(Boolean).join(" ") || undefined,
+  };
 }
 
 function getSnapshotGameDate(snapshotDate: string, snapshot: any) {
@@ -352,6 +484,57 @@ export async function readSnapshotsWithSupabase(): Promise<
   return diskStore;
 }
 
+export async function getCitizenXpTrackingHistory() {
+  const store = await readSnapshotsWithSupabase();
+  const dates = Object.keys(store).sort().filter((date) => Boolean(store[date]?.xpTracking)).slice(-30);
+  const players = new Map<string, {
+    userId: string;
+    username: string;
+    countryKey: string;
+    countryName: string;
+    points: Array<{ date: string; xp: number; level: number }>;
+  }>();
+
+  for (const date of dates) {
+    const snapshotPlayers = store[date]?.xpPlayers || {};
+    for (const [userId, player] of Object.entries(snapshotPlayers) as [string, any][]) {
+      const xp = Number(player?.xp);
+      const level = Number(player?.level);
+      if (!Number.isFinite(xp) || !Number.isFinite(level)) continue;
+      const entry = players.get(userId) || {
+        userId,
+        username: String(player?.username || userId),
+        countryKey: String(player?.countryKey || ""),
+        countryName: String(player?.countryName || ""),
+        points: [],
+      };
+      entry.username = String(player?.username || entry.username);
+      entry.countryKey = String(player?.countryKey || entry.countryKey);
+      entry.countryName = String(player?.countryName || entry.countryName);
+      entry.points.push({ date, xp, level });
+      players.set(userId, entry);
+    }
+  }
+
+  return {
+    success: true,
+    dates,
+    latestDate: dates[dates.length - 1] || null,
+    totalSnapshots: dates.length,
+    tracking: dates.map((date) => ({
+      date,
+      ...(store[date]?.xpTracking || {
+        complete: false,
+        trackedPlayers: 0,
+        failedProfiles: 0,
+        countries: [],
+        error: "Bu tarihte XP snapshot kaydı bulunamadı.",
+      }),
+    })),
+    players: Array.from(players.values()).sort((left, right) => left.username.localeCompare(right.username, "tr")),
+  };
+}
+
 export async function snapshotAllArmies(
   options: { captureDonationTargets?: boolean } = {},
 ) {
@@ -369,6 +552,17 @@ export async function snapshotAllArmies(
   const capturedAt = now.toISOString();
 
   let phaseStartedAt = Date.now();
+  const xpCapturePromise = captureCitizenXpSnapshot().catch((error) => {
+    console.warn("Daily citizen XP snapshot could not be collected:", error);
+    return {
+      players: {},
+      trackedPlayers: 0,
+      failedProfiles: 0,
+      countries: [],
+      complete: false,
+      error: error instanceof Error ? error.message : "Vatandaş XP verisi alınamadı.",
+    };
+  });
   let currentStore = await readSnapshotsWithSupabase();
   const loadSnapshotsMs = Date.now() - phaseStartedAt;
   const donationSnapshotsByUser = new Map<
@@ -700,6 +894,7 @@ export async function snapshotAllArmies(
     },
   );
   const playerProfilesMs = Date.now() - phaseStartedAt;
+  const xpCapture = await xpCapturePromise;
   const donationPayments = await donationPaymentsPromise;
 
   const players: NonNullable<DailySnapshotRecord["players"]> = {
@@ -787,6 +982,17 @@ export async function snapshotAllArmies(
     }
   }
   currentStore[dateStr].players = players;
+  currentStore[dateStr].xpPlayers = {
+    ...(currentStore[dateStr].xpPlayers || {}),
+    ...xpCapture.players,
+  };
+  currentStore[dateStr].xpTracking = {
+    complete: xpCapture.complete,
+    trackedPlayers: xpCapture.trackedPlayers,
+    failedProfiles: xpCapture.failedProfiles,
+    countries: xpCapture.countries,
+    ...(xpCapture.error ? { error: xpCapture.error } : {}),
+  };
   currentStore[dateStr].armies = {};
 
   for (const army of validArmySnapshots) {
@@ -856,6 +1062,8 @@ export async function snapshotAllArmies(
     ...timingMs,
     trackedArmies: validArmySnapshots.length,
     trackedPlayers: userIds.length,
+    xpTrackedPlayers: Object.keys(currentStore[dateStr].xpPlayers || {}).length,
+    xpTrackingComplete: xpCapture.complete,
   }));
 
   return {

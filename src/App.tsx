@@ -13,6 +13,7 @@ const MilitaryOverviewSection = React.lazy(() => import('./components/MilitaryOv
 const MilitaryDetailsSection = React.lazy(() => import('./components/MilitaryDetailsSection').then((module) => ({ default: module.MilitaryDetailsSection })));
 const DailyDamageTelemetrySection = React.lazy(() => import('./components/DailyDamageTelemetrySection').then((module) => ({ default: module.DailyDamageTelemetrySection })));
 const ManagementArmyTrackingSection = React.lazy(() => import('./components/ManagementArmyTrackingSection').then((module) => ({ default: module.ManagementArmyTrackingSection })));
+const ManagementXpTrackingSection = React.lazy(() => import('./components/ManagementXpTrackingSection').then((module) => ({ default: module.ManagementXpTrackingSection })));
 const ManagementCitizensSection = React.lazy(() => import('./components/ManagementIntelligenceSections').then((module) => ({ default: module.ManagementCitizensSection })));
 const ManagementFactoryAuditSection = React.lazy(() => import('./components/ManagementIntelligenceSections').then((module) => ({ default: module.ManagementFactoryAuditSection })));
 const CountryWarsSection = React.lazy(() => import('./components/ManagementIntelligenceSections').then((module) => ({ default: module.CountryWarsSection })));
@@ -48,6 +49,7 @@ export type ActiveTab =
   | 'mgmtOrders'
   | 'mgmtDiplomacy'
   | 'mgmtCitizens'
+  | 'mgmtXpTracking'
   | 'mgmtFactoryAudit'
   | 'mgmtCountryTracker'
   | 'allianceDamage'
@@ -71,6 +73,7 @@ export const TAB_TO_SLUG: Record<ActiveTab, string> = {
   mgmtOrders: 'gorev-ve-emirler',
   mgmtDiplomacy: 'ittifak-diplomasi',
   mgmtCitizens: 'vatandaslar-ve-hukumet',
+  mgmtXpTracking: 'xp-takibi',
   mgmtFactoryAudit: 'fabrika-konum-takibi',
   mgmtCountryTracker: 'ulke-takibi',
   allianceDamage: 'ittifak-hasari',
@@ -94,6 +97,7 @@ const TAB_TITLES: Record<ActiveTab, string> = {
   mgmtOrders: 'TürkEra - Görev & Emirler (Yönetim Modu)',
   mgmtDiplomacy: 'TürkEra - İttifak & Diplomasi (Yönetim Modu)',
   mgmtCitizens: 'TürkEra - Vatandaşlar & Hükümet',
+  mgmtXpTracking: 'TürkEra - XP Takibi',
   mgmtFactoryAudit: 'TürkEra - Fabrika Konum Takibi',
   mgmtCountryTracker: 'TürkEra - Ülke Takibi & Karşılaştırma',
   allianceDamage: 'TürkEra - İttifak Hasarı',
@@ -157,6 +161,8 @@ export function getRouteFromUrl(): { tab: ActiveTab; muId: string | null } {
     tab = 'mgmtDonations';
   } else if (tabSlug === 'vatandaslar-ve-hukumet' || tabSlug === 'vatandaslar' || tabSlug === 'citizens') {
     tab = 'mgmtCitizens';
+  } else if (tabSlug === 'xp-takibi' || tabSlug === 'xp-takip' || tabSlug === 'xp-tracking') {
+    tab = 'mgmtXpTracking';
   } else if (tabSlug === 'fabrika-konum-takibi' || tabSlug === 'fabrikalar' || tabSlug === 'factory-audit') {
     tab = 'mgmtFactoryAudit';
   } else if (tabSlug === 'ulke-takibi' || tabSlug === 'ulke-karsilastirma' || tabSlug === 'country-tracker') {
@@ -321,7 +327,7 @@ export default function App() {
     // If loaded on root "/" or on slug without MU ID, gracefully update URL to include the MU ID
     const currentPath = window.location.pathname.replace(/^\/+|\/+$/g, '');
     const currentSlug = TAB_TO_SLUG[route.tab];
-    const noMuTabs: ActiveTab[] = ['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'allianceDamage', 'mgmtDonations', 'countryDamageRanking'];
+    const noMuTabs: ActiveTab[] = ['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtXpTracking', 'mgmtCountryTracker', 'allianceDamage', 'mgmtDonations', 'countryDamageRanking'];
     const targetExpectedPath = noMuTabs.includes(route.tab) ? `/${currentSlug}` : `/${currentSlug}/${muId}`;
     if (!currentPath && route.tab === 'home') {
       // Keep the canonical root URL so "/" is the landing page entry.
@@ -352,7 +358,7 @@ export default function App() {
 
     // Update browser URL path with the new MU ID
     const slug = TAB_TO_SLUG[activeTab];
-    const noMuTabs: ActiveTab[] = ['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtCountryTracker', 'mgmtDonations', 'countryDamageRanking'];
+    const noMuTabs: ActiveTab[] = ['home', 'countryStats', 'levelCalculator', 'prestigeOptimizer', 'marketPrices', 'damageOptimization', 'mgmtCitizens', 'mgmtXpTracking', 'mgmtCountryTracker', 'mgmtDonations', 'countryDamageRanking'];
     const newPath = noMuTabs.includes(activeTab) ? `/${slug}${window.location.search}` : `/${slug}/${newId}${window.location.search}`;
     const expectedPathname = noMuTabs.includes(activeTab) ? `/${slug}` : `/${slug}/${newId}`;
     if (window.location.pathname !== expectedPathname) {
@@ -521,6 +527,8 @@ export default function App() {
           </div>
         ) : activeTab === 'mgmtCitizens' ? (
           <ManagementCitizensSection />
+        ) : activeTab === 'mgmtXpTracking' ? (
+          <ManagementXpTrackingSection />
         ) : activeTab === 'mgmtFactoryAudit' ? (
           <ManagementFactoryAuditSection />
         ) : activeTab === 'mgmtCountryTracker' ? (

@@ -7,6 +7,7 @@ import {
   isSupabaseConnected,
 } from "./src/lib/supabaseStorage.js";
 import {
+  getCitizenXpTrackingHistory,
   readSnapshotsWithSupabase as readSharedSnapshotsWithSupabase,
   snapshotAllArmies as captureSharedArmySnapshot,
 } from "./src/server/services/daily-damage.js";
@@ -2026,6 +2027,15 @@ app.all("/api/cron/record-daily-damage", async (req, res) => {
 
 // API Route: Historical daily damage snapshots
 app.get("/api/daily-damage-snapshots", async (req, res) => {
+  if (req.query?.xpHistory === "true") {
+    try {
+      return res.json(await getCitizenXpTrackingHistory());
+    } catch (error) {
+      console.error("Could not read citizen XP tracking history:", error);
+      return res.status(500).json({ success: false, error: "XP geçmişi veritabanından alınamadı." });
+    }
+  }
+
   let store = await readSnapshotsWithSupabaseServer();
   if (Object.keys(store).length === 0) {
     try {

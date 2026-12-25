@@ -64,6 +64,20 @@ export interface DailySnapshotRecord {
   date: string;
   timestamp: number;
   iso?: string;
+  xpPlayers?: Record<string, {
+    username: string;
+    countryKey: string;
+    countryName: string;
+    xp: number;
+    level: number;
+  }>;
+  xpTracking?: {
+    complete: boolean;
+    trackedPlayers: number;
+    failedProfiles: number;
+    countries: Array<{ key: string; label: string; complete: boolean; players: number; error?: string }>;
+    error?: string;
+  };
   allArmiesDailyDamage?: Omit<AllArmiesDailyDamageRecord, "date">;
   players?: Record<string, {
     username: string;
@@ -174,6 +188,8 @@ export async function saveSnapshotToSupabase(
       armies: {
         ...snapshot.armies,
         __players: snapshot.players || {},
+        __xpPlayers: snapshot.xpPlayers || {},
+        ...(snapshot.xpTracking ? { __xpTracking: snapshot.xpTracking } : {}),
         ...(snapshot.allArmiesDailyDamage
           ? { __allArmiesDailyDamage: snapshot.allArmiesDailyDamage }
           : {}),
@@ -242,6 +258,8 @@ export async function fetchSnapshotsFromSupabase(
           typeof row.armies === "string" ? JSON.parse(row.armies) : row.armies;
         const {
           __players: embeddedPlayers = {},
+          __xpPlayers: xpPlayers = {},
+          __xpTracking: xpTracking,
           __allArmiesDailyDamage: allArmiesDailyDamage,
           ...armyRecords
         } = armies || {};
@@ -253,6 +271,8 @@ export async function fetchSnapshotsFromSupabase(
               : Number(row.timestamp),
           iso: row.iso || row.created_at,
           players: embeddedPlayers,
+          xpPlayers,
+          xpTracking,
           allArmiesDailyDamage,
           armies: armyRecords,
         };

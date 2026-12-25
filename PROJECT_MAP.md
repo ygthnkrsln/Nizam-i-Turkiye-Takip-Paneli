@@ -36,6 +36,7 @@ The canonical tracked unit list is `src/config/trackedArmies.ts`; server and cli
 ### Daily damage and player mode
 
 - Cron route: `api/cron/record-daily-damage.ts` → `src/server/services/daily-damage.ts`.
+- The same daily snapshot cron records total XP for every citizen in the Türkiye, Azerbaijan, and Cameroon rosters; the `__xpPlayers` payload shares the existing `daily_snapshots` JSONB storage and its 30-day retention. `/api/daily-damage-snapshots?xpHistory=true` serves the management leaderboard and per-player chart through `src/components/ManagementXpTrackingSection.tsx`.
 - Shared snapshots: player profiles are keyed once per user while daily army membership is stored separately; `src/lib/supabaseStorage.ts` handles backward-compatible persistence and `src/lib/dailyDamage.ts` resolves legacy and current snapshot shapes.
 - One daily cron snapshot at 02:55 TSİ (23:55 UTC) archives the combined daily damage for all tracked armies in `all_armies_daily_damage`, separate from the 30-day player snapshots. It runs before the 03:00 TSİ game-day boundary. `/api/all-armies-daily-summary?history=true` serves this history to the selectable 7-day, 30-day, week, and month chart in `src/components/ManagementArmyTrackingSection.tsx`.
 - Create the long-lived aggregate table by running `scripts/create-all-armies-daily-damage-table.sql` in Supabase; the cron backfills eligible totals from the retained snapshots when it next runs.
@@ -82,6 +83,7 @@ The canonical tracked unit list is `src/config/trackedArmies.ts`; server and cli
 | Feature | Files |
 |---|---|
 | Army overview / army member table | `src/components/ManagementArmyTrackingSection.tsx`, `src/components/ArmyStatsTable.tsx`, `src/server/handlers/mu-data.ts` |
+| Daily citizen XP history | `src/components/ManagementXpTrackingSection.tsx`, `src/server/services/daily-damage.ts`, `src/server/handlers/daily-damage-snapshots.ts`, `src/lib/supabaseStorage.ts` |
 | Military overview and details | `src/components/MilitaryOverviewSection.tsx`, `src/components/MilitaryDetailsSection.tsx`, `src/server/handlers/military-overview.ts`, `src/server/handlers/military-details.ts` |
 | Combat telemetry, daily damage, and all-armies damage history | `src/components/DailyDamageTelemetrySection.tsx`, `src/components/ManagementArmyTrackingSection.tsx`, `src/components/AllianceDamageSection.tsx`, `src/server/handlers/combat-telemetry.ts`, `src/server/handlers/all-armies-daily-summary.ts`, `src/server/services/daily-damage.ts` |
 | Türkiye and Cameroon active wars / country damage bonuses | `src/components/ManagementIntelligenceSections.tsx`, `src/server/handlers/management-intelligence.ts` (`country-wars` view through the existing management endpoint) |
@@ -101,7 +103,7 @@ The Vercel Hobby limit is currently met exactly: 12 API entry files and one dail
 | `/api/health` | `api/health.ts` |
 | `/api/player-factories` | `api/player-factories.ts` → `src/server/handlers/player-factories.ts` |
 | `/api/cron/record-daily-damage` | `api/cron/record-daily-damage.ts` → `src/server/services/daily-damage.ts`; one daily schedule at 02:55 TSİ |
-| `/api/daily-damage-snapshots` | `api/daily-damage-snapshots.ts` → `src/server/handlers/daily-damage-snapshots.ts` |
+| `/api/daily-damage-snapshots` | `api/daily-damage-snapshots.ts` → `src/server/handlers/daily-damage-snapshots.ts`; `?xpHistory=true` returns the retained citizen XP history |
 | `/api/all-armies-daily-summary` | `api/all-armies-daily-summary.ts` → `src/server/handlers/all-armies-daily-summary.ts`; `?history=true&from=YYYY-MM-DD&to=YYYY-MM-DD` reads archived totals |
 | `/api/combat-telemetry` | `api/combat-telemetry.ts` → `src/server/handlers/combat-telemetry.ts` |
 | `/api/country-stats` | `api/country-stats.ts` → `src/server/handlers/country-stats.ts` |
