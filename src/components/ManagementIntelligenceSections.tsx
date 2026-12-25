@@ -412,7 +412,7 @@ export function CountryDamageRankingSection() {
     .slice(0, 25);
   const copyTopPlayers = async () => {
     const message = topPlayers
-      .map((player: AnyRecord, index: number) => `${index + 1}. ${player.name} — ${formatNumber(player.weeklyDamage)} hasar`)
+      .map((player: AnyRecord, index: number) => `${index + 1}. ${player.url || `https://app.warera.io/user/${player.id}`} — ${formatNumber(player.weeklyDamage)} hasar`)
       .join("\n");
     try {
       await navigator.clipboard.writeText(message);

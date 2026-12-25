@@ -903,6 +903,23 @@ async function countryWarsData(force = false) {
     console.warn("Could not read additional weekly damage ranking profiles:", error);
     rankingWarnings.push("Eklenen oyuncuların profilleri alınamadı.");
   }
+  const extraMuIds = Array.from(new Set(extraProfiles.flatMap((profile) => {
+    const mu = profile?.mu;
+    const muId = typeof mu === "string" ? mu : String(mu?._id || mu?.id || mu?.muId || "");
+    return /^[a-f0-9]{24}$/i.test(muId) ? [muId] : [];
+  })));
+  const extraMuRows = extraMuIds.length
+    ? await queryBatchProcedure("mu.getById", extraMuIds.map((muId) => ({ muId }))).catch((error) => {
+      console.warn("Could not read additional ranking players' military unit names:", error);
+      rankingWarnings.push("Eklenen oyuncuların birlik isimleri alınamadı.");
+      return [];
+    })
+    : [];
+  const extraMuNames = new Map<string, string>(extraMuRows.flatMap((unit: any, index: number) => {
+    const id = String(unit?._id || unit?.id || extraMuIds[index] || "");
+    const name = String(unit?.name || unit?.shortName || "");
+    return id && name ? [[id, name] as [string, string]] : [];
+  }));
   const additionalPlayers = extraUsersToFetch.flatMap((expected, index) => {
     const profile = extraProfiles[index];
     if (!profile) {
@@ -918,11 +935,10 @@ async function countryWarsData(force = false) {
     const rawCountry = profile?.country ?? profile?.countryId;
     const profileCountryId = typeof rawCountry === "string" ? rawCountry : countryId(rawCountry);
     const actualCountry = countryMap.get(profileCountryId);
-    const rawUnits = [profile?.militaryUnits, profile?.militaryUnit, profile?.militaryUnitId, profile?.mu, profile?.muId]
-      .flatMap((value) => Array.isArray(value) ? value : value ? [value] : []);
-    const units = Array.from(new Set(rawUnits.map((value: any) => typeof value === "object"
-      ? String(value?.name || value?.shortName || "")
-      : /^[a-f0-9]{24}$/i.test(String(value)) ? "" : String(value)).filter(Boolean)));
+    const rawMu = profile?.mu;
+    const muId = typeof rawMu === "string" ? rawMu : String(rawMu?._id || rawMu?.id || rawMu?.muId || "");
+    const muName = String(rawMu?.name || rawMu?.shortName || extraMuNames.get(muId) || "");
+    const units = muName ? [muName] : [];
     return [{
       id,
       name: String(profile?.username || profile?.name || expected.name),
